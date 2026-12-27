@@ -214,16 +214,14 @@ const base = { enabled: true, discussion_id: 60, is_group_buy: true, logged_in: 
   await sleep(100);
   check('hint shown when merchant tag selected', !!s.dom.window.document.querySelector('.gb-hint'));
 
-  // Merchant board banner links to the certification page
+  // Merchant board has no general banner for complete profiles
   s = await scenario(base, {
     url: 'https://example.test/t/merchants',
     body: '<div class="IndexPage-toolbar"></div><ul class="DiscussionList"></ul>'
   });
   await sleep(100);
-  const banner = s.dom.window.document.getElementById('mc-tag-banner');
-  check('merchant board banner links to cert page', !!banner
-    && banner.innerHTML.includes('href="/merchant-cert"')
-    && banner.textContent.includes('商家认证'));
+  check('no merchant board banner', !s.dom.window.document.getElementById('mc-tag-banner')
+    && !s.dom.window.document.body.textContent.includes('商家明着来'));
 
   // 待补齐 merchant: on /merchant-cert no redirect loop, flag set
   const incompleteCfg = { enabled: true, tag_slug: 'merchants', merchant_group: '商家',

@@ -702,29 +702,23 @@
     });
   }
 
-  // Entry banner on the merchant board.
+  // Completion prompt on the merchant board for incomplete profiles only.
   function merchantCertBanner() {
     var onTagPage = config && (window.location.pathname === '/t/' + config.tag_slug
       || window.location.pathname.indexOf('/t/' + config.tag_slug + '/') === 0);
     var existing = document.getElementById('mc-tag-banner');
-    if (!onTagPage) {
+    if (!onTagPage || !config.profile_incomplete) {
       if (existing) existing.remove();
       return;
     }
-    var bannerState = config.profile_incomplete ? 'incomplete' : 'normal';
-    if (existing && existing.dataset.gbState === bannerState) return;
-    if (existing) existing.remove();
+    if (existing) return;
     var host = document.querySelector('.IndexPage-toolbar, .DiscussionList');
     if (!host || !host.parentNode) return;
     var banner = document.createElement('div');
     banner.id = 'mc-tag-banner';
     banner.style.cssText = 'padding:12px;font-size:14px;border:1px solid var(--control-bg,#e3e8ea);'
       + 'border-left:4px solid #b45309;border-radius:8px;margin:0 0 14px';
-    banner.dataset.gbState = bannerState;
-    banner.innerHTML = config.profile_incomplete
-      ? '补齐商家信息后可在商家团购发帖。 <a href="/merchant-cert">补齐商家信息 →</a>'
-      : '商家明着来：表明身份、明码标价。'
-        + ' <a href="/merchant-cert">商家认证申请 / 我的商家资料 →</a>';
+    banner.innerHTML = '补齐商家信息后可在商家团购发帖。 <a href="/merchant-cert">补齐商家信息 →</a>';
     host.parentNode.insertBefore(banner, host);
   }
 
