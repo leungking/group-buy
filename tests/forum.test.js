@@ -172,11 +172,21 @@ const base = { enabled: true, discussion_id: 60, is_group_buy: true, logged_in: 
   await sleep(100);
   const hint = s.dom.window.document.querySelector('.gb-hint');
   check('composer hint shown on merchants page', !!hint && hint.textContent.includes('明码标价'));
+  check('hint is one short line', !!hint
+    && hint.querySelector('.gb-hint-text').textContent === '商家团购请明码标价'
+    && hint.querySelector('.gb-template').textContent === '插入模板'
+    && !hint.textContent.includes('表明商家身份')
+    && !hint.textContent.includes('星级评价')
+    && !hint.textContent.includes('插入明码标价模板'));
   if (hint) {
     s.dom.window.document.querySelector('.gb-template').click();
     const ta = s.dom.window.document.querySelector('.Composer textarea');
     check('template inserted', ta.value.includes('【明码标价】') && ta.value.includes('团购价'));
-    check('hint reserves composer controls space', s.dom.window.document.getElementById('gb-css').textContent.includes('padding:8px 88px 8px 12px'));
+    const css = s.dom.window.document.getElementById('gb-css').textContent;
+    check('hint box stops clear of composer controls', css.includes('margin:8px 168px 8px 8px')
+      && css.includes('.gb-hint-text{flex:0 1 auto;min-width:0;white-space:nowrap}'));
+    check('hint hidden when composer minimized', css.includes('.Composer.minimized .gb-hint{display:none}'));
+    check('phone hint clears pulled-up title', css.includes('@media (max-width:767px){.gb-hint{margin:8px;padding-top:40px}}'));
     // SPA/tag switch to another board removes the stale hint
     const label = s.dom.window.document.createElement('span');
     label.className = 'TagLabel';
@@ -193,6 +203,14 @@ const base = { enabled: true, discussion_id: 60, is_group_buy: true, logged_in: 
   });
   await sleep(100);
   check('no composer hint on dating board', !s.dom.window.document.querySelector('.gb-hint'));
+
+  // Composer with merchant tag selected (any page): hint shows
+  s = await scenario(base, {
+    url: 'https://example.test/',
+    body: '<div class="Composer"><span class="TagLabel">商家团购</span><div class="ComposerBody"><textarea></textarea></div></div>'
+  });
+  await sleep(100);
+  check('hint shown when merchant tag selected', !!s.dom.window.document.querySelector('.gb-hint'));
 
   console.log(failures ? failures + ' FAILURES' : 'ALL PASS');
   process.exit(failures ? 1 : 0);

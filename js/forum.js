@@ -48,11 +48,19 @@
     + 'background:var(--body-bg,#fff);color:var(--text-color,#222);max-width:100%}'
     + '.gb-star-btn{background:none;border:none;font-size:22px;line-height:1;cursor:pointer;color:#d1d5db;padding:0 1px}'
     + '.gb-star-btn.gb-on{color:#f59e0b}'
-    + '.gb-hint{border:1px solid #b45309;border-radius:8px;padding:8px 88px 8px 12px;margin:8px;font-size:14px;'
+    // One-line hint. The composer controls (minimize/full-screen/close)
+    // sit absolute at the top inline-end (core reserves 120px for them,
+    // more in full-screen where the buttons grow), so the hint box
+    // itself stops 168px short of that edge instead of running under
+    // the icons. On phones the controls move into the header band and
+    // the title is pulled up over the composer top, so the hint keeps
+    // top padding to stay clear of it.
+    + '.gb-hint{border:1px solid #b45309;border-radius:8px;padding:6px 12px;margin:8px 168px 8px 8px;font-size:14px;'
     + 'display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:var(--body-bg,#fff);color:var(--text-color,#222)}'
-    + '.gb-hint-text{flex:1 1 260px;min-width:0}'
+    + '.gb-hint-text{flex:0 1 auto;min-width:0;white-space:nowrap}'
     + '.gb-hint .gb-btn{flex:0 0 auto}'
-    + '@media (max-width:600px){.gb-hint{padding-right:12px;padding-top:40px}}'
+    + '.Composer.minimized .gb-hint{display:none}'
+    + '@media (max-width:767px){.gb-hint{margin:8px;padding-top:40px}}'
     + '.gb-list-badge{background:#b45309;color:#fff;border-radius:4px;padding:0 6px;font-size:12px;'
     + 'font-weight:600;margin-left:6px;white-space:nowrap;vertical-align:middle}'
     + '.gb-list-meta{color:#b45309;font-size:13px;margin-left:6px;white-space:nowrap}'
@@ -428,9 +436,8 @@
 
       var hint = document.createElement('div');
       hint.className = 'gb-hint';
-      hint.innerHTML = '<span class="gb-hint-text"><b>商家团购请明码标价</b>：表明商家身份，写清团购价、成团人数、截止与取货；'
-        + '发帖后还可在帖子顶部填写价格字段，邻居可星级评价。</span>'
-        + '<button type="button" class="gb-btn gb-template">插入明码标价模板</button>';
+      hint.innerHTML = '<span class="gb-hint-text"><b>商家团购请明码标价</b></span>'
+        + '<button type="button" class="gb-btn gb-template">插入模板</button>';
       composer.insertBefore(hint, composer.firstChild);
       hint.querySelector('.gb-template').addEventListener('click', function () {
         var textarea = composer.querySelector('textarea');
