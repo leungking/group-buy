@@ -2,6 +2,22 @@
 
 Flarum extension: merchant group-buy zone （商家团购）.
 
+- Merchant certification: any logged-in account applies at
+  `/merchant-cert` （商家名称/经营类别/联系方式/简介， optional
+  营业执照或门店照片 material, admin-only and deleted after
+  review). Merchants do NOT need to be certified residents — the
+  two certifications are independent. Admins are notified in-site
+  and approve/reject (reason required)/revoke on that page or in
+  the admin extension page; approval joins the merchant group,
+  rejection/revocation leaves it, applicants are notified and may
+  re-apply. Approved merchants update their shop profile on the
+  same page without a new review. Shop contact is only returned
+  to the owner and admins; the public card shows shop name and
+  category. The admin page has tabs: 认证商家名录 (directory,
+  including group members added by hand), 申请审核记录 (pending
+  applications with actions + full history), 商家团购帖 (each
+  merchant's posts with price/status/joined/rating, plus
+  uncertified authors' posts), 设置.
 - Discussions in the configured merchant tag (default slug
   `merchants`) get a group-buy card at the top of the discussion.
 - Authors in the configured merchant group (default 商家） carry a
@@ -33,9 +49,11 @@ Flarum extension: merchant group-buy zone （商家团购）.
 
 ## 后台配置
 
-后台 → 扩展 → 商家团购：总开关、商家团购板块 slug、商家用户组名、
-认证住户组名、是否仅认证住户可评价、团购价是否必填、是否开启参团报名、
-是否仅认证住户可参团。
+后台 → 扩展 → lk 商家团购：认证商家名录、申请审核记录、商家团购帖、
+设置（总开关、商家认证申请开关、证明材料大小上限、商家团购板块 slug、
+商家用户组名、认证住户组名、是否仅认证住户可评价、团购价是否必填、
+是否开启参团报名、是否仅认证住户可参团）。
 
-商家入驻：管理员把商家账号加入商家用户组即可；商家在商家团购板块
-发帖后，在帖子顶部填写明码标价。
+商家入驻：商家登录后在「我的商家认证」提交申请，管理员审核通过自动
+加入商家用户组（管理员也可直接把账号加入商家组，名录里显示为管理员
+开通）；商家在商家团购板块发帖后，在帖子顶部填写明码标价。

@@ -33,7 +33,7 @@ async function scenario(payloadData, opts) {
 }
 
 const base = { enabled: true, discussion_id: 60, is_group_buy: true, logged_in: false,
-  is_author: false, author_label: '鲜果店小王', author_is_merchant: true,
+  is_author: false, author_label: '鲜果店小王', author_is_merchant: true, author_shop_name: '鲜果店', author_category: '水果',
   can_edit_offer: false, price_required: true,
   offer: { price: '29.9', unit: '/箱', original_price: '45', min_people: 20, deadline: '2026-12-31', pickup: '小区门口' },
   rating_avg: 4.5, rating_count: 2,
@@ -52,6 +52,7 @@ const base = { enabled: true, discussion_id: 60, is_group_buy: true, logged_in: 
   // Guest: badge, price, rating, reviews; no forms
   let s = await scenario(base);
   check('guest sees merchant badge', s.html().includes('gb-badge">商家'));
+  check('guest sees shop name + category', s.html().includes('<b>鲜果店</b>') && s.html().includes('水果'));
   check('guest sees price+unit+original', s.html().includes('¥29.9/箱') && s.html().includes('原价 ¥45'));
   check('guest sees fields', s.html().includes('成团人数') && s.html().includes('2026-12-31') && s.html().includes('小区门口'));
   check('guest sees rating summary', s.html().includes('4.5 分（2 位邻居评价）'));
@@ -211,6 +212,17 @@ const base = { enabled: true, discussion_id: 60, is_group_buy: true, logged_in: 
   });
   await sleep(100);
   check('hint shown when merchant tag selected', !!s.dom.window.document.querySelector('.gb-hint'));
+
+  // Merchant board banner links to the certification page
+  s = await scenario(base, {
+    url: 'https://example.test/t/merchants',
+    body: '<div class="IndexPage-toolbar"></div><ul class="DiscussionList"></ul>'
+  });
+  await sleep(100);
+  const banner = s.dom.window.document.getElementById('mc-tag-banner');
+  check('merchant board banner links to cert page', !!banner
+    && banner.innerHTML.includes('href="/merchant-cert"')
+    && banner.textContent.includes('商家认证'));
 
   console.log(failures ? failures + ' FAILURES' : 'ALL PASS');
   process.exit(failures ? 1 : 0);

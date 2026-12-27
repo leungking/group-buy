@@ -1,2 +1,5 @@
 leungking-group-buy:
   title: Merchant group buy
+  forum:
+    settings:
+      notify_merchant_cert_label: Notify me about merchant-certification applications and review results (in-site)

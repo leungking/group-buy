@@ -1,2 +1,5 @@
 leungking-group-buy:
   title: 商家团购
+  forum:
+    settings:
+      notify_merchant_cert_label: 商家认证申请与审核结果通知我（站内通知）

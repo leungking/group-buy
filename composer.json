@@ -4,7 +4,7 @@
       "Hooey\\GroupBuy\\": "src/"
     }
   },
-  "description": "Merchant group-buy zone: merchant badge, clear-price offer fields with a composer hint and template, neighbour signup with automatic forming status (open/formed/closed), and neighbour star reviews on discussions in the configured merchant tag.",
+  "description": "Merchant group-buy zone: merchant certification application and admin review (merchants need not be certified residents), certified-merchant directory, merchant badge, clear-price offer fields with a composer hint and template, neighbour signup with automatic forming status (open/formed/closed), and neighbour star reviews on discussions in the configured merchant tag.",
   "extra": {
     "flarum-extension": {
       "icon": {
@@ -23,5 +23,5 @@
     "php": "^8.3"
   },
   "type": "flarum-extension",
-  "version": "1.1.2"
+  "version": "1.2.0"
 }

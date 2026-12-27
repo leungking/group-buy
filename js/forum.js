@@ -210,7 +210,9 @@
     if (!host) return;
 
     var html = '<div class="gb-card"><div class="gb-head">';
-    if (data.author_is_merchant) html += '<span class="gb-badge">商家</span>';
+    if (data.author_is_merchant) html += '<span class="gb-badge">商家</span>'
+      + (data.author_shop_name ? '<span><b>' + esc(data.author_shop_name) + '</b>'
+        + (data.author_category ? ' <span class="gb-note">' + esc(data.author_category) + '</span>' : '') + '</span>' : '');
     else html += '<span class="gb-badge-warn">未认证商家</span>';
     if (data.author_label) html += '<span>' + esc(data.author_label) + '</span>';
     if (data.signup_enabled && data.status_label) {
@@ -464,7 +466,309 @@
     }
     decorateList();
     composerHint();
+    merchantCertBanner();
   }
+
+
+  // ---- merchant certification (/merchant-cert) ----
+  // Any logged-in account may apply; merchants do not need to be
+  // certified residents. Approval joins the merchant group (badge +
+  // clear-price editing). Admins review on the same page; the full
+  // directory / history / per-merchant posts live in the admin
+  // extension page.
+  var MC_STATUS = { pending: '待审核', approved: '已通过', rejected: '已驳回', revoked: '已撤销' };
+  var MC_CSS = '.mc-wrap{max-width:760px;margin:0 auto;padding:16px}'
+    + '.mc-card{border:1px solid var(--control-bg,#e3e8ea);border-radius:10px;padding:16px;margin:0 0 14px;background:var(--body-bg,#fff);color:var(--text-color,#222)}'
+    + '.mc-card h2{margin:0 0 8px;font-size:20px}.mc-card h3{margin:0 0 8px}'
+    + '.mc-note{color:var(--muted-color,#888);font-size:13px}'
+    + '.mc-badge{display:inline-block;background:#b45309;color:#fff;border-radius:4px;padding:1px 8px;font-size:13px;font-weight:600}'
+    + '.mc-btn{border:1px solid var(--control-bg,#d8dee2);background:transparent;color:var(--text-color,#222);border-radius:6px;padding:5px 14px;font-size:14px;cursor:pointer;white-space:nowrap}'
+    + '.mc-btn:hover{border-color:#b45309;color:#b45309}'
+    + '.mc-btn-primary{background:#b45309;border-color:#b45309;color:#fff;font-weight:600}'
+    + '.mc-btn-primary:hover{color:#fff;opacity:.9}'
+    + '.mc-input{width:100%;box-sizing:border-box;border:1px solid var(--control-bg,#d8dee2);border-radius:6px;padding:7px 9px;background:var(--body-bg,#fff);color:var(--text-color,#222);font-size:14px;margin:4px 0 10px}'
+    + '.mc-label{font-size:14px;font-weight:600}'
+    + '.mc-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 0;border-top:1px solid var(--control-bg,#eee)}'
+    + '.mc-row:first-of-type{border-top:none}.mc-spacer{flex:1}'
+    + '.mc-msg{margin-top:8px;font-size:14px}';
+
+  function mcApi(method, path, body) {
+    var opts = { method: method, headers: { 'X-CSRF-Token': csrf() }, credentials: 'same-origin' };
+    if (body && !(body instanceof FormData)) {
+      opts.headers['Content-Type'] = 'application/json';
+      opts.body = JSON.stringify(body);
+    } else if (body) {
+      opts.body = body;
+    }
+    return fetch(path, opts).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) {
+        return { ok: r.ok, status: r.status, j: j };
+      });
+    });
+  }
+  function mcError(j) {
+    var detail = j && j.errors && j.errors[0] && j.errors[0].detail;
+    return detail === 'shop_name_required' ? '请填写商家名称。'
+      : detail === 'category_required' ? '请填写经营类别。'
+      : detail === 'contact_required' ? '请填写联系方式。'
+      : detail === 'already_pending' ? '申请已在审核中。'
+      : detail === 'material_too_large' ? '材料图片太大了，请压缩后重试。'
+      : detail === 'material_type_invalid' ? '材料只支持 JPG/PNG/WebP 图片。'
+      : detail === 'material_upload_failed' ? '材料上传失败，请重试。'
+      : detail === 'login_required' ? '请先登录。'
+      : '提交失败，请重试。';
+  }
+
+  function mcFormHtml(appRow, submitLabel, withMaterial) {
+    var a = appRow || {};
+    return '<label class="mc-label">商家名称（必填）</label>'
+      + '<input class="mc-input" id="mc-shop" maxlength="50" placeholder="如 鲜果店" value="' + esc(a.shop_name || '') + '">'
+      + '<label class="mc-label">经营类别（必填）</label>'
+      + '<input class="mc-input" id="mc-category" maxlength="30" placeholder="如 水果、餐饮、家政、装修" value="' + esc(a.category || '') + '">'
+      + '<label class="mc-label">联系方式（必填，仅管理员可见）</label>'
+      + '<input class="mc-input" id="mc-contact" maxlength="100" placeholder="电话或微信" value="' + esc(a.contact || '') + '">'
+      + '<label class="mc-label">简介（选填）</label>'
+      + '<input class="mc-input" id="mc-intro" maxlength="500" placeholder="一句话介绍" value="' + esc(a.intro || '') + '">'
+      + (withMaterial
+        ? '<label class="mc-label">证明材料（选填）：营业执照或门店照片，遮住证件号码。仅管理员审核时可见，审核后自动删除。</label>'
+          + '<p><input type="file" id="mc-material" accept="image/jpeg,image/png,image/webp"></p>'
+        : '')
+      + '<p><button class="mc-btn mc-btn-primary" id="mc-apply">' + submitLabel + '</button></p>'
+      + '<div class="mc-msg" id="mc-msg"></div>';
+  }
+
+  function renderMerchantCertPage(root) {
+    if (!document.getElementById('mc-style')) {
+      var st = document.createElement('style');
+      st.id = 'mc-style';
+      st.textContent = MC_CSS;
+      document.head.appendChild(st);
+    }
+    root.innerHTML = '<div class="mc-wrap"><div class="mc-card">加载中…</div></div>';
+    mcApi('GET', '/api/hooey/merchant-cert/me').then(function (res) {
+      var wrap = root.querySelector('.mc-wrap');
+      if (!res.ok) {
+        wrap.innerHTML = '<div class="mc-card"><h2>商家认证</h2><p>请先登录。</p></div>';
+        return;
+      }
+      var d = res.j;
+      var appRow = d.application;
+      var html = '<div class="mc-card"><h2>商家认证</h2>'
+        + '<p class="mc-note">认证商家在商家团购板块发帖显示商家徽章，可填写明码标价。商家不需要是认证住户，登录账号即可申请。</p>';
+      if (d.enabled === false && !d.is_admin) {
+        html += '<p>商家认证暂未开启。</p>';
+      } else if (appRow && appRow.status === 'pending') {
+        html += '<p><span class="mc-badge">待审核</span> <b>' + esc(appRow.shop_name) + '</b>'
+          + ' 申请已提交，等待管理员审核，结果会站内通知你。</p>'
+          + (appRow.has_material ? '<p class="mc-note">已上传证明材料，审核后自动删除。</p>' : '');
+      } else if (d.is_merchant) {
+        html += '<p><span class="mc-badge">已认证商家</span> '
+          + (appRow && appRow.shop_name ? '<b>' + esc(appRow.shop_name) + '</b> ' : '')
+          + '去 <a href="/t/' + esc(d.tag_slug || 'merchants') + '">商家团购</a> 发帖，明码标价。</p>'
+          + '<h3 style="margin-top:14px">商家资料</h3>'
+          + mcFormHtml(appRow, '保存商家资料', false);
+      } else {
+        if (appRow && (appRow.status === 'rejected' || appRow.status === 'revoked')) {
+          html += '<p><span class="mc-badge">' + MC_STATUS[appRow.status] + '</span>'
+            + (appRow.review_note ? ' 理由：' + esc(appRow.review_note) : '') + '</p>';
+        }
+        html += mcFormHtml(appRow, appRow ? '重新申请' : '提交申请', true);
+      }
+      html += '</div>';
+      if (d.is_admin) {
+        html += '<div class="mc-card"><h3>商家认证审核</h3><div id="mc-admin-list">加载中…</div>'
+          + '<p class="mc-note">认证商家名录、审核记录与每位商家的团购帖在后台「lk 商家团购」插件页查看。</p></div>';
+      }
+      wrap.innerHTML = html;
+
+      var applyBtn = root.querySelector('#mc-apply');
+      if (applyBtn) {
+        applyBtn.onclick = function () {
+          var fd = new FormData();
+          fd.append('shop_name', root.querySelector('#mc-shop').value.trim());
+          fd.append('category', root.querySelector('#mc-category').value.trim());
+          fd.append('contact', root.querySelector('#mc-contact').value.trim());
+          fd.append('intro', root.querySelector('#mc-intro').value.trim());
+          var fileInput = root.querySelector('#mc-material');
+          if (fileInput && fileInput.files && fileInput.files[0]) {
+            fd.append('material', fileInput.files[0]);
+          }
+          applyBtn.disabled = true;
+          mcApi('POST', '/api/hooey/merchant-cert/apply', fd).then(function (r) {
+            if (r.ok) { renderMerchantCertPage(root); return; }
+            applyBtn.disabled = false;
+            root.querySelector('#mc-msg').textContent = mcError(r.j);
+          });
+        };
+      }
+      if (d.is_admin) mcLoadAdmin(root);
+    });
+  }
+
+  function mcLoadAdmin(root) {
+    var box = root.querySelector('#mc-admin-list');
+    if (!box) return;
+    mcApi('GET', '/api/hooey/merchant-cert/admin/list').then(function (res) {
+      if (!res.ok) { box.textContent = '加载失败。'; return; }
+      var list = res.j.applications || [];
+      if (!list.length) { box.innerHTML = '<p class="mc-note">暂无申请。</p>'; return; }
+      box.innerHTML = list.map(function (a) {
+        var actions = '';
+        if (a.status === 'pending') {
+          actions = '<button class="mc-btn mc-btn-primary" data-act="approve" data-id="' + a.id + '">通过</button>'
+            + '<button class="mc-btn" data-act="reject" data-id="' + a.id + '">驳回</button>';
+        } else if (a.status === 'approved') {
+          actions = '<button class="mc-btn" data-act="revoke" data-id="' + a.id + '">撤销</button>';
+        }
+        return '<div class="mc-row"><strong>' + esc(a.shop_name) + '</strong>'
+          + '<span class="mc-badge">' + (MC_STATUS[a.status] || a.status) + '</span>'
+          + '<span class="mc-note">' + esc(a.display_name) + ' · ' + esc(a.category)
+          + ' · ' + esc(a.contact) + '</span>'
+          + '<span class="mc-spacer"></span>' + actions
+          + (a.intro ? '<div style="flex-basis:100%" class="mc-note">' + esc(a.intro) + '</div>' : '')
+          + (a.has_material
+            ? '<div style="flex-basis:100%" class="mc-note">证明材料：<a href="/api/hooey/merchant-cert/admin/' + a.id + '/material" target="_blank" rel="noopener">查看材料</a>'
+              + (a.material_original_name ? '（' + esc(a.material_original_name) + '）' : '')
+              + '，审核后自动删除</div>'
+            : (a.material_deleted_at
+              ? '<div style="flex-basis:100%" class="mc-note">证明材料已删除</div>' : ''))
+          + (a.review_note ? '<div style="flex-basis:100%" class="mc-note">审核备注：' + esc(a.review_note) + '</div>' : '')
+          + '</div>';
+      }).join('');
+      box.querySelectorAll('button[data-act]').forEach(function (btn) {
+        btn.onclick = function () {
+          var act = btn.getAttribute('data-act');
+          var id = btn.getAttribute('data-id');
+          var note = '';
+          if (act === 'reject') {
+            note = window.prompt('驳回理由（必填，会通知申请人）', '') || '';
+            if (!note.trim()) return;
+          } else if (act === 'revoke') {
+            note = window.prompt('撤销理由（选填，会通知对方）', '') || '';
+          }
+          btn.disabled = true;
+          mcApi('POST', '/api/hooey/merchant-cert/admin/' + id + '/' + act, { note: note }).then(function (r) {
+            if (r.ok) { renderMerchantCertPage(root); return; }
+            btn.disabled = false;
+            window.alert('操作失败，请重试。');
+          });
+        };
+      });
+    });
+  }
+
+  // Entry banner on the merchant board.
+  function merchantCertBanner() {
+    var onTagPage = config && (window.location.pathname === '/t/' + config.tag_slug
+      || window.location.pathname.indexOf('/t/' + config.tag_slug + '/') === 0);
+    var existing = document.getElementById('mc-tag-banner');
+    if (!onTagPage) {
+      if (existing) existing.remove();
+      return;
+    }
+    if (existing) return;
+    var host = document.querySelector('.IndexPage-toolbar, .DiscussionList');
+    if (!host || !host.parentNode) return;
+    var banner = document.createElement('div');
+    banner.id = 'mc-tag-banner';
+    banner.style.cssText = 'padding:12px;font-size:14px;border:1px solid var(--control-bg,#e3e8ea);'
+      + 'border-left:4px solid #b45309;border-radius:8px;margin:0 0 14px';
+    banner.innerHTML = '商家明着来：表明身份、明码标价。'
+      + ' <a href="/merchant-cert">商家认证申请 / 我的商家资料 →</a>';
+    host.parentNode.insertBefore(banner, host);
+  }
+
+  try {
+    var mcReg = window.flarum && window.flarum.reg;
+    var mcAppMod = mcReg && mcReg.get('core', 'forum/app');
+    var mcCompMod = mcReg && mcReg.get('core', 'common/Component');
+    var mcApp = mcAppMod && (mcAppMod.default || mcAppMod);
+    var McBase = mcCompMod && (mcCompMod.default || mcCompMod);
+    if (mcApp && mcApp.initializers && McBase) {
+      mcApp.initializers.add('leungking-group-buy-merchant-cert', function () {
+        class MerchantCertPage extends McBase {
+          view() {
+            return window.m('div', {
+              oncreate: function (vnode) { renderMerchantCertPage(vnode.dom); },
+            });
+          }
+        }
+        mcApp.routes['hooey.merchant-cert'] = { path: '/merchant-cert', component: MerchantCertPage };
+
+        // User menu: own-plugin 我的 entries together
+        // （我的房屋 90 / 我的维修单 89 / 我的选举 88 / 我的单身认证 87 / 我的商家认证 86).
+        try {
+          var sdMod = mcReg.get('core', 'forum/components/SessionDropdown');
+          var lbMod = mcReg.get('core', 'common/components/LinkButton');
+          var extMod = mcReg.get('core', 'common/extend');
+          var SessionDropdown = sdMod && (sdMod.default || sdMod);
+          var LinkButton = lbMod && (lbMod.default || lbMod);
+          var extend = extMod && extMod.extend;
+          if (SessionDropdown && LinkButton && extend) {
+            extend(SessionDropdown.prototype, 'items', function (items) {
+              items.add(
+                'my-merchant-cert',
+                window.m(LinkButton, { icon: 'fas fa-store', href: '/merchant-cert' }, '我的商家认证'),
+                86
+              );
+            });
+          }
+        } catch (e) { /* never break boot */ }
+
+        // In-site notification; API field is content(), not data().
+        try {
+          var notifMod = mcReg.get('core', 'forum/components/Notification');
+          var Notification = notifMod && (notifMod.default || notifMod);
+          if (Notification && mcApp.notificationComponents) {
+            class MerchantCertNotification extends Notification {
+              view(vnode) {
+                var v = Notification.prototype.view ? Notification.prototype.view.call(this, vnode) : null;
+                if (v && v.attrs) {
+                  v.attrs.avatar = window.m('span.Avatar.SystemNotificationAvatar', {
+                    title: '系统通知', 'aria-label': '系统通知',
+                    style: 'background:linear-gradient(135deg,#0e7c86,#0a5c66);color:#fff;',
+                  }, window.m('i.fas.fa-bell', { 'aria-hidden': 'true' }));
+                }
+                return v;
+              }
+              icon() { return 'fas fa-store'; }
+              href() { return '/merchant-cert'; }
+              content() {
+                var data = this.attrs.notification.content() || {};
+                return data.status === 'pending' ? '商家认证申请待审核'
+                  : data.status === 'approved' ? '商家认证已通过，可以在商家团购发帖了'
+                  : data.status === 'rejected' ? '商家认证申请被驳回'
+                  : data.status === 'revoked' ? '商家认证已被撤销'
+                  : '商家认证状态更新';
+              }
+              excerpt() {
+                var data = this.attrs.notification.content() || {};
+                if (data.status === 'pending') {
+                  return (data.shop_name ? data.shop_name + ' · ' : '')
+                    + (data.applicant_name ? '申请人：' + data.applicant_name : '');
+                }
+                return data.note || '';
+              }
+            }
+            mcApp.notificationComponents.merchantCert = MerchantCertNotification;
+            var gridMod = mcReg.get('core', 'forum/components/NotificationGrid');
+            var NotificationGrid = gridMod && (gridMod.default || gridMod);
+            var extMod2 = mcReg.get('core', 'common/extend');
+            var extend2 = extMod2 && extMod2.extend;
+            if (NotificationGrid && extend2) {
+              extend2(NotificationGrid.prototype, 'notificationTypes', function (items) {
+                items.add('merchantCert', {
+                  name: 'merchantCert',
+                  icon: 'fas fa-store',
+                  label: mcApp.translator.trans('leungking-group-buy.forum.settings.notify_merchant_cert_label'),
+                });
+              });
+            }
+          }
+        } catch (e) { /* never break boot */ }
+      });
+    }
+  } catch (e) { /* never break boot */ }
 
   function init() {
     injectCss();

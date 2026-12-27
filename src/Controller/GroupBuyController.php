@@ -579,6 +579,8 @@ class GroupBuyController implements RequestHandlerInterface
             'is_author' => ! $actor->isGuest() && (int) $actor->id === (int) $discussion->user_id,
             'author_label' => null,
             'author_is_merchant' => false,
+            'author_shop_name' => null,
+            'author_category' => null,
             'can_edit_offer' => false,
             'price_required' => $this->on('price_required'),
             'offer' => null,
@@ -605,6 +607,14 @@ class GroupBuyController implements RequestHandlerInterface
         $authorId = (int) $discussion->user_id;
         $base['author_label'] = $this->labels($actor, [$authorId])[$authorId] ?? null;
         $base['author_is_merchant'] = $this->isMerchant($authorId);
+        if ($base['author_is_merchant'] && DB::schema()->hasTable('hooey_merchant_certs')) {
+            $cert = DB::table('hooey_merchant_certs')
+                ->where('user_id', $authorId)->where('status', 'approved')->first();
+            if ($cert) {
+                $base['author_shop_name'] = $cert->shop_name;
+                $base['author_category'] = $cert->category;
+            }
+        }
         $base['can_edit_offer'] = $this->canEditOffer($actor, $discussion);
         $base['offer'] = $this->offerArray(
             DB::table('hooey_group_buy_offers')->where('discussion_id', $discussionId)->first()
