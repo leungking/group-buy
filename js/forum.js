@@ -48,8 +48,11 @@
     + 'background:var(--body-bg,#fff);color:var(--text-color,#222);max-width:100%}'
     + '.gb-star-btn{background:none;border:none;font-size:22px;line-height:1;cursor:pointer;color:#d1d5db;padding:0 1px}'
     + '.gb-star-btn.gb-on{color:#f59e0b}'
-    + '.gb-hint{border:1px solid #b45309;border-radius:8px;padding:8px 12px;margin:8px;font-size:14px;'
+    + '.gb-hint{border:1px solid #b45309;border-radius:8px;padding:8px 88px 8px 12px;margin:8px;font-size:14px;'
     + 'display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:var(--body-bg,#fff);color:var(--text-color,#222)}'
+    + '.gb-hint-text{flex:1 1 260px;min-width:0}'
+    + '.gb-hint .gb-btn{flex:0 0 auto}'
+    + '@media (max-width:600px){.gb-hint{padding-right:12px;padding-top:40px}}'
     + '.gb-list-badge{background:#b45309;color:#fff;border-radius:4px;padding:0 6px;font-size:12px;'
     + 'font-weight:600;margin-left:6px;white-space:nowrap;vertical-align:middle}'
     + '.gb-list-meta{color:#b45309;font-size:13px;margin-left:6px;white-space:nowrap}';
@@ -324,31 +327,39 @@
   }
   var TEMPLATE = '【明码标价】\n团购价：¥ / \n原价：¥\n成团人数：\n截止日期：\n取货地点：\n商家身份与联系方式：\n';
   function composerHint() {
-    var composer = document.querySelector('.Composer');
-    if (!composer || composer.querySelector('.gb-hint')) return;
-    if (!config || config.enabled === false) { loadConfig(); return; }
-    var onTagPage = window.location.pathname === '/t/' + config.tag_slug
-      || window.location.pathname.indexOf('/t/' + config.tag_slug + '/') === 0;
-    var tagSelected = false;
-    composer.querySelectorAll('.TagLabel').forEach(function (el) {
-      if (el.textContent.indexOf('商家团购') !== -1) tagSelected = true;
-    });
-    if (!onTagPage && !tagSelected) return;
-
-    var hint = document.createElement('div');
-    hint.className = 'gb-hint';
-    hint.innerHTML = '<span><b>商家团购请明码标价</b>：表明商家身份，写清团购价、成团人数、截止与取货；'
-      + '发帖后还可在帖子顶部填写价格字段，邻居可星级评价。</span>'
-      + '<button type="button" class="gb-btn" id="gb-template">插入明码标价模板</button>';
-    composer.insertBefore(hint, composer.firstChild);
-    hint.querySelector('#gb-template').addEventListener('click', function () {
-      var textarea = composer.querySelector('textarea');
-      if (!textarea) return;
-      if (textarea.value.indexOf('【明码标价】') === -1) {
-        textarea.value = TEMPLATE + textarea.value;
-        textarea.dispatchEvent(new Event('input', { bubbles: true }));
+    if (!config) { loadConfig(); return; }
+    document.querySelectorAll('.Composer').forEach(function (composer) {
+      var existing = composer.querySelector('.gb-hint');
+      var onTagPage = window.location.pathname === '/t/' + config.tag_slug
+        || window.location.pathname.indexOf('/t/' + config.tag_slug + '/') === 0;
+      var tagSelected = false;
+      var anyTagSelected = false;
+      composer.querySelectorAll('.TagLabel').forEach(function (el) {
+        anyTagSelected = true;
+        if (el.textContent.trim() === '商家团购') tagSelected = true;
+      });
+      var show = config.enabled !== false && (tagSelected || (!anyTagSelected && onTagPage));
+      if (!show) {
+        if (existing) existing.remove();
+        return;
       }
-      textarea.focus();
+      if (existing) return;
+
+      var hint = document.createElement('div');
+      hint.className = 'gb-hint';
+      hint.innerHTML = '<span class="gb-hint-text"><b>商家团购请明码标价</b>：表明商家身份，写清团购价、成团人数、截止与取货；'
+        + '发帖后还可在帖子顶部填写价格字段，邻居可星级评价。</span>'
+        + '<button type="button" class="gb-btn gb-template">插入明码标价模板</button>';
+      composer.insertBefore(hint, composer.firstChild);
+      hint.querySelector('.gb-template').addEventListener('click', function () {
+        var textarea = composer.querySelector('textarea');
+        if (!textarea) return;
+        if (textarea.value.indexOf('【明码标价】') === -1) {
+          textarea.value = TEMPLATE + textarea.value;
+          textarea.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+        textarea.focus();
+      });
     });
   }
 

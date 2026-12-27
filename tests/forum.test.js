@@ -129,10 +129,26 @@ const base = { enabled: true, discussion_id: 60, is_group_buy: true, logged_in: 
   const hint = s.dom.window.document.querySelector('.gb-hint');
   check('composer hint shown on merchants page', !!hint && hint.textContent.includes('明码标价'));
   if (hint) {
-    s.dom.window.document.getElementById('gb-template').click();
+    s.dom.window.document.querySelector('.gb-template').click();
     const ta = s.dom.window.document.querySelector('.Composer textarea');
     check('template inserted', ta.value.includes('【明码标价】') && ta.value.includes('团购价'));
+    check('hint reserves composer controls space', s.dom.window.document.getElementById('gb-css').textContent.includes('padding:8px 88px 8px 12px'));
+    // SPA/tag switch to another board removes the stale hint
+    const label = s.dom.window.document.createElement('span');
+    label.className = 'TagLabel';
+    label.textContent = '单身姻缘';
+    s.dom.window.document.querySelector('.Composer').appendChild(label);
+    await sleep(100);
+    check('hint removed after switching tag', !s.dom.window.document.querySelector('.gb-hint'));
   }
+
+  // Composer on another board: no hint
+  s = await scenario(base, {
+    url: 'https://example.test/t/dating',
+    body: '<div class="Composer"><span class="TagLabel">单身姻缘</span><div class="ComposerBody"><textarea></textarea></div></div>'
+  });
+  await sleep(100);
+  check('no composer hint on dating board', !s.dom.window.document.querySelector('.gb-hint'));
 
   console.log(failures ? failures + ' FAILURES' : 'ALL PASS');
   process.exit(failures ? 1 : 0);
