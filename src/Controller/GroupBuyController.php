@@ -21,6 +21,8 @@ use Psr\Http\Server\RequestHandlerInterface;
  * GET  /api/hooey/group-buy-list?ids=1,2,3    badge/price/rating for lists
  * GET  /api/hooey/group-buy/{id}              card payload for one discussion
  * POST /api/hooey/group-buy/{id}/offer        save clear-price fields
+ * POST /api/hooey/group-buy/{id}/signup       join / update my quantity
+ * POST /api/hooey/group-buy/{id}/signup/cancel leave the group buy
  * POST /api/hooey/group-buy/{id}/review       create/update my star review
  * POST /api/hooey/group-buy/{id}/review/delete {review_id}
  *
@@ -42,6 +44,18 @@ use Psr\Http\Server\RequestHandlerInterface;
  *   the nickname only, logged-in viewers see "房号 · 昵称". Room
  *   numbers are never sent to guests.
  * - A review can be deleted by its author or an admin only.
+ * - Signup (参团报名, signup_enabled, default on): one row per user
+ *   per discussion with a quantity （份数， 1-99). The author can
+ *   never join their own group buy; require_certified_signup can
+ *   restrict joining to certified residents. Joining needs a saved
+ *   offer first, and closes after the deadline date (Beijing time,
+ *   the deadline day itself still counts). Cancelling is likewise
+ *   frozen after the deadline so the final count cannot change.
+ * - Forming status is automatic: 已成团 once joined people reach
+ *   min_people (stays formed after the deadline), 已截止 when the
+ *   deadline has passed without reaching it, otherwise 进行中.
+ *   Signup labels follow the same guest/logged-in display rule as
+ *   reviews; room numbers are never sent to guests.
  */
 class GroupBuyController implements RequestHandlerInterface
 {
@@ -90,6 +104,12 @@ class GroupBuyController implements RequestHandlerInterface
 
         if (str_ends_with($path, '/offer')) {
             return $this->saveOffer($actor, $discussion, $request);
+        }
+        if (str_ends_with($path, '/signup/cancel')) {
+            return $this->cancelSignup($actor, $discussion);
+        }
+        if (str_ends_with($path, '/signup')) {
+            return $this->saveSignup($actor, $discussion, $request);
         }
         if (str_ends_with($path, '/review/delete')) {
             return $this->deleteReview($actor, $discussion, $request);
@@ -192,6 +212,122 @@ class GroupBuyController implements RequestHandlerInterface
         }
 
         return null;
+    }
+
+    /** Deadline day itself still counts; closed from the next day (Beijing). */
+    private function deadlinePassed(?array $offer): bool
+    {
+        if (! $offer || empty($offer['deadline'])) {
+            return false;
+        }
+
+        return Carbon::now('Asia/Shanghai')->toDateString() > $offer['deadline'];
+    }
+
+    /** @return array{status: string, status_label: string} */
+    private function groupStatus(?array $offer, int $joinedPeople): array
+    {
+        $min = $offer['min_people'] ?? null;
+        if ($min !== null && $min > 0 && $joinedPeople >= $min) {
+            return ['status' => 'formed', 'status_label' => '已成团'];
+        }
+        if ($this->deadlinePassed($offer)) {
+            return ['status' => 'closed', 'status_label' => '已截止'];
+        }
+
+        return ['status' => 'open', 'status_label' => '进行中'];
+    }
+
+    /** Null when the actor may sign up, otherwise the reason shown in the UI. */
+    private function signupBlockReason(User $actor, Discussion $discussion, ?array $offer): ?string
+    {
+        if ($actor->isGuest()) {
+            return '登录后可参团';
+        }
+        if ((int) $actor->id === (int) $discussion->user_id) {
+            return '商家不能报名自己的团购';
+        }
+        if (! $offer) {
+            return '商家填写明码标价后可参团';
+        }
+        if ($this->deadlinePassed($offer)) {
+            return '已截止，不能再报名';
+        }
+        if ($this->on('require_certified_signup') && ! $this->isCertified($actor)) {
+            return '认证住户可参团';
+        }
+
+        return null;
+    }
+
+    private function saveSignup(User $actor, Discussion $discussion, ServerRequestInterface $request): ResponseInterface
+    {
+        if (! $this->on('signup_enabled')) {
+            return new JsonResponse(['errors' => [['detail' => '参团报名未开启。']]], 422);
+        }
+        if (! $this->isGroupBuy($discussion)) {
+            return new JsonResponse(['errors' => [['detail' => '该帖不在商家团购板块。']]], 422);
+        }
+        $offer = $this->offerArray(
+            DB::table('hooey_group_buy_offers')->where('discussion_id', (int) $discussion->id)->first()
+        );
+        $reason = $this->signupBlockReason($actor, $discussion, $offer);
+        if ($reason !== null) {
+            return new JsonResponse(['errors' => [['detail' => $reason.'。']]], 403);
+        }
+
+        $body = $request->getParsedBody();
+        $body = is_array($body) ? $body : [];
+        $quantity = filter_var($body['quantity'] ?? 1, FILTER_VALIDATE_INT);
+        if ($quantity === false || $quantity < 1 || $quantity > 99) {
+            return new JsonResponse(['errors' => [['detail' => '份数不正确（1 到 99）。']]], 422);
+        }
+
+        $now = Carbon::now('UTC')->toDateTimeString();
+        $exists = DB::table('hooey_group_buy_signups')
+            ->where('discussion_id', (int) $discussion->id)
+            ->where('user_id', (int) $actor->id)->exists();
+        if ($exists) {
+            DB::table('hooey_group_buy_signups')
+                ->where('discussion_id', (int) $discussion->id)
+                ->where('user_id', (int) $actor->id)
+                ->update(['quantity' => $quantity, 'updated_at' => $now]);
+        } else {
+            DB::table('hooey_group_buy_signups')->insert([
+                'discussion_id' => (int) $discussion->id,
+                'user_id' => (int) $actor->id,
+                'quantity' => $quantity,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ]);
+        }
+
+        return new JsonResponse(['data' => $this->payload($actor, $discussion)]);
+    }
+
+    private function cancelSignup(User $actor, Discussion $discussion): ResponseInterface
+    {
+        if (! $this->on('signup_enabled')) {
+            return new JsonResponse(['errors' => [['detail' => '参团报名未开启。']]], 422);
+        }
+        if ($actor->isGuest()) {
+            return new JsonResponse(['errors' => [['detail' => '请先登录。']]], 403);
+        }
+        if (! $this->isGroupBuy($discussion)) {
+            return new JsonResponse(['errors' => [['detail' => '该帖不在商家团购板块。']]], 422);
+        }
+        $offer = $this->offerArray(
+            DB::table('hooey_group_buy_offers')->where('discussion_id', (int) $discussion->id)->first()
+        );
+        if ($this->deadlinePassed($offer)) {
+            return new JsonResponse(['errors' => [['detail' => '已截止，不能取消报名。']]], 403);
+        }
+        DB::table('hooey_group_buy_signups')
+            ->where('discussion_id', (int) $discussion->id)
+            ->where('user_id', (int) $actor->id)
+            ->delete();
+
+        return new JsonResponse(['data' => $this->payload($actor, $discussion)]);
     }
 
     private function saveOffer(User $actor, Discussion $discussion, ServerRequestInterface $request): ResponseInterface
@@ -452,6 +588,15 @@ class GroupBuyController implements RequestHandlerInterface
             'my_review' => null,
             'can_review' => false,
             'review_block_reason' => null,
+            'signup_enabled' => $this->on('signup_enabled'),
+            'status' => null,
+            'status_label' => null,
+            'joined_people' => 0,
+            'joined_quantity' => 0,
+            'signups' => [],
+            'my_quantity' => null,
+            'can_signup' => false,
+            'signup_block_reason' => null,
         ];
         if (! $base['is_group_buy']) {
             return $base;
@@ -494,6 +639,34 @@ class GroupBuyController implements RequestHandlerInterface
         $reason = $this->reviewBlockReason($actor, $discussion);
         $base['can_review'] = $reason === null;
         $base['review_block_reason'] = $reason;
+
+        if ($base['signup_enabled']) {
+            $signupRows = DB::table('hooey_group_buy_signups')
+                ->where('discussion_id', $discussionId)
+                ->orderBy('created_at')
+                ->orderBy('id')
+                ->get();
+            $base['joined_people'] = $signupRows->count();
+            $base['joined_quantity'] = (int) $signupRows->sum('quantity');
+            $status = $this->groupStatus($base['offer'], $base['joined_people']);
+            $base['status'] = $status['status'];
+            $base['status_label'] = $status['status_label'];
+            $signupLabels = $this->labels($actor, $signupRows->map(fn ($r) => (int) $r->user_id)->all());
+            $base['signups'] = $signupRows->map(fn ($r) => [
+                'label' => $signupLabels[(int) $r->user_id] ?? '',
+                'quantity' => (int) $r->quantity,
+                'created_at' => $this->formatTime($r->created_at),
+            ])->all();
+            if (! $actor->isGuest()) {
+                $mine = $signupRows->firstWhere('user_id', (int) $actor->id);
+                if ($mine) {
+                    $base['my_quantity'] = (int) $mine->quantity;
+                }
+            }
+            $signupReason = $this->signupBlockReason($actor, $discussion, $base['offer']);
+            $base['can_signup'] = $signupReason === null;
+            $base['signup_block_reason'] = $signupReason;
+        }
 
         return $base;
     }
@@ -544,16 +717,34 @@ class GroupBuyController implements RequestHandlerInterface
             ->get()
             ->keyBy('discussion_id');
 
+        $signupEnabled = $this->on('signup_enabled');
+        $joined = $signupEnabled
+            ? DB::table('hooey_group_buy_signups')
+                ->whereIn('discussion_id', $groupBuyIds === [] ? [0] : $groupBuyIds)
+                ->groupBy('discussion_id')
+                ->selectRaw('discussion_id, COUNT(*) as people, SUM(quantity) as quantity')
+                ->get()
+                ->keyBy('discussion_id')
+            : collect();
+
         $items = [];
         foreach ($authorByDiscussion as $discussionId => $authorId) {
             $offer = $this->offerArray($offers->get($discussionId));
             $rating = $ratings->get($discussionId);
+            $join = $joined->get($discussionId);
+            $joinedPeople = $join ? (int) $join->people : 0;
+            $status = $signupEnabled ? $this->groupStatus($offer, $joinedPeople) : null;
             $items[$discussionId] = [
                 'author_is_merchant' => in_array($authorId, $merchantIds, true),
                 'price' => $offer['price'] ?? null,
                 'unit' => $offer['unit'] ?? null,
                 'rating_avg' => $rating ? round((float) $rating->avg_stars, 1) : null,
                 'rating_count' => $rating ? (int) $rating->total : 0,
+                'signup_enabled' => $signupEnabled,
+                'status' => $status['status'] ?? null,
+                'status_label' => $status['status_label'] ?? null,
+                'joined_people' => $joinedPeople,
+                'min_people' => $offer['min_people'] ?? null,
             ];
         }
 

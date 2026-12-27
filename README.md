@@ -12,6 +12,15 @@ Flarum extension: merchant group-buy zone （商家团购）.
   them. Price and rating also show in discussion lists.
 - The composer shows a 明码标价 hint with a one-tap template when
   posting in the merchant tag.
+- Signup （参团报名）: neighbours join in the discussion with a
+  quantity （份数） and can update or cancel before the deadline.
+  The card and discussion lists show joined people against
+  成团人数 with a progress bar, and the forming status is
+  automatic: 进行中 (open), 已成团 (joined people reached
+  成团人数； stays formed after the deadline), 已截止 (deadline
+  passed without reaching it). Joining needs a saved clear-price
+  offer; the author can never join their own group buy. Signup
+  labels follow the same guest/logged-in display rule as reviews.
 - Neighbour reviews: 1-5 stars plus an optional comment, one per
   user per discussion (posting again edits it), with the average
   shown on the card and in lists. The author can never review their
@@ -25,7 +34,8 @@ Flarum extension: merchant group-buy zone （商家团购）.
 ## 后台配置
 
 后台 → 扩展 → 商家团购：总开关、商家团购板块 slug、商家用户组名、
-认证住户组名、是否仅认证住户可评价、团购价是否必填。
+认证住户组名、是否仅认证住户可评价、团购价是否必填、是否开启参团报名、
+是否仅认证住户可参团。
 
 商家入驻：管理员把商家账号加入商家用户组即可；商家在商家团购板块
 发帖后，在帖子顶部填写明码标价。

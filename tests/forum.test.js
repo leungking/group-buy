@@ -41,7 +41,12 @@ const base = { enabled: true, discussion_id: 60, is_group_buy: true, logged_in: 
     { id: 1, label: '张三', stars: 5, comment: '很新鲜', created_at: '2026-12-27 20:00', can_delete: false },
     { id: 2, label: '李四', stars: 4, comment: '取货方便', created_at: '2026-12-27 21:00', can_delete: false }
   ],
-  my_review: null, can_review: false, review_block_reason: '登录后可评价' };
+  my_review: null, can_review: false, review_block_reason: '登录后可评价',
+  signup_enabled: true, status: 'open', status_label: '进行中',
+  joined_people: 2, joined_quantity: 3,
+  signups: [{ label: '张三', quantity: 2, created_at: '2026-12-27 20:00' },
+            { label: '李四', quantity: 1, created_at: '2026-12-27 20:05' }],
+  my_quantity: null, can_signup: false, signup_block_reason: '登录后可参团' };
 
 (async () => {
   // Guest: badge, price, rating, reviews; no forms
@@ -53,6 +58,11 @@ const base = { enabled: true, discussion_id: 60, is_group_buy: true, logged_in: 
   check('guest sees reviews', s.html().includes('很新鲜') && s.html().includes('取货方便'));
   check('guest no review form, login hint', !s.html().includes('gb-review-save') && s.html().includes('登录后可评价'));
   check('guest no offer form', !s.html().includes('gb-offer-save'));
+  check('guest sees open status + progress', s.html().includes('gb-status-open') && s.html().includes('进行中')
+    && s.html().includes('已参团 <b>2 人</b> / 成团需 20 人') && s.html().includes('还差 18 人成团')
+    && s.html().includes('共 3 份'));
+  check('guest sees signup names, no signup form', s.html().includes('参团邻居：张三 ×2、李四')
+    && !s.html().includes('gb-signup-save') && s.html().includes('登录后可参团'));
 
   // Uncertified author: warning label instead of badge
   s = await scenario({ ...base, author_is_merchant: false, offer: null });
@@ -102,6 +112,37 @@ const base = { enabled: true, discussion_id: 60, is_group_buy: true, logged_in: 
   await sleep(80);
   check('delete POST sent', s.calls.some(c => c.method === 'POST' && c.path.endsWith('/review/delete') && c.body.review_id === 9));
 
+  // Neighbour signs up, then updates quantity / cancels
+  const joiner = { ...base, logged_in: true, can_signup: true, signup_block_reason: null,
+    can_review: true, review_block_reason: null };
+  s = await scenario(joiner, { postData: { ...joiner, joined_people: 3, joined_quantity: 5, my_quantity: 2 } });
+  check('joiner sees signup form', s.html().includes('gb-signup-save') && s.html().includes('我要参团'));
+  s.dom.window.document.getElementById('gb-signup-qty').value = '2';
+  s.dom.window.document.getElementById('gb-signup-save').click();
+  await sleep(80);
+  const signupCall = s.calls.find(c => c.method === 'POST' && c.path.endsWith('/signup'));
+  check('signup POST quantity', !!signupCall && signupCall.body.quantity === 2);
+  check('after signup update+cancel shown', s.html().includes('更新份数') && s.html().includes('取消参团')
+    && s.html().includes('已参团 <b>3 人</b>'));
+  s.dom.window.document.getElementById('gb-signup-cancel').click();
+  await sleep(80);
+  check('cancel POST sent', s.calls.some(c => c.method === 'POST' && c.path.endsWith('/signup/cancel')));
+
+  // Formed status
+  s = await scenario({ ...base, status: 'formed', status_label: '已成团', joined_people: 20, joined_quantity: 20 });
+  check('formed status shown, no remaining hint', s.html().includes('gb-status-formed') && s.html().includes('已成团')
+    && !s.html().includes('还差'));
+
+  // Closed status: no signup form, reason shown
+  s = await scenario({ ...base, logged_in: true, status: 'closed', status_label: '已截止',
+    can_signup: false, signup_block_reason: '已截止，不能再报名' });
+  check('closed status shown, signup blocked', s.html().includes('gb-status-closed') && s.html().includes('已截止')
+    && !s.html().includes('gb-signup-save') && s.html().includes('已截止，不能再报名'));
+
+  // Signup disabled in admin: no status, no signup section
+  s = await scenario({ ...base, signup_enabled: false, status: null, status_label: null });
+  check('signup disabled hides status+section', !s.html().includes('gb-status') && !s.html().includes('参团报名'));
+
   // Non-group-buy discussion: nothing
   s = await scenario({ ...base, is_group_buy: false });
   check('non-group-buy renders nothing', s.html() === '');
@@ -115,10 +156,13 @@ const base = { enabled: true, discussion_id: 60, is_group_buy: true, logged_in: 
     url: 'https://example.test/t/merchants',
     body: '<ul><li class="DiscussionListItem" data-id="60"><a class="DiscussionListItem-title">橙子团购</a></li>'
       + '<li class="DiscussionListItem" data-id="61"><a class="DiscussionListItem-title">普通帖</a></li></ul>',
-    listData: { items: { 60: { author_is_merchant: true, price: '29.9', unit: '/箱', rating_avg: 4.5, rating_count: 2 } } }
+    listData: { items: { 60: { author_is_merchant: true, price: '29.9', unit: '/箱', rating_avg: 4.5, rating_count: 2,
+      signup_enabled: true, status: 'open', status_label: '进行中', joined_people: 2, min_people: 20 } } }
   });
   const listHtml = s.dom.window.document.body.innerHTML;
   check('list merchant badge+price+rating', listHtml.includes('gb-list-badge') && listHtml.includes('¥29.9/箱') && listHtml.includes('★4.5（2）'));
+  check('list status + joined', listHtml.includes('gb-list-status-open') && listHtml.includes('进行中')
+    && listHtml.includes('已参团 2/20 人'));
 
   // Composer hint + template on merchant tag page
   s = await scenario(base, {

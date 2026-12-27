@@ -55,7 +55,19 @@
     + '@media (max-width:600px){.gb-hint{padding-right:12px;padding-top:40px}}'
     + '.gb-list-badge{background:#b45309;color:#fff;border-radius:4px;padding:0 6px;font-size:12px;'
     + 'font-weight:600;margin-left:6px;white-space:nowrap;vertical-align:middle}'
-    + '.gb-list-meta{color:#b45309;font-size:13px;margin-left:6px;white-space:nowrap}';
+    + '.gb-list-meta{color:#b45309;font-size:13px;margin-left:6px;white-space:nowrap}'
+    + '.gb-status{border-radius:4px;padding:1px 8px;font-size:13px;font-weight:600;white-space:nowrap;color:#fff;background:#15803d}'
+    + '.gb-status-formed{background:#1d4ed8}'
+    + '.gb-status-closed{background:#6b7280}'
+    + '.gb-signup{margin-top:10px;border-top:1px solid var(--control-bg,#e3e8ea);padding-top:8px}'
+    + '.gb-progress{height:8px;border-radius:999px;background:var(--control-bg,#e3e8ea);margin-top:6px;overflow:hidden}'
+    + '.gb-progress-bar{height:100%;background:#15803d;border-radius:999px}'
+    + '.gb-progress-bar-formed{background:#1d4ed8}'
+    + '.gb-signup-names{margin-top:6px;font-size:14px;line-height:1.7}'
+    + '.gb-list-status{border-radius:4px;padding:0 6px;font-size:12px;font-weight:600;margin-left:6px;'
+    + 'white-space:nowrap;vertical-align:middle;color:#fff;background:#15803d}'
+    + '.gb-list-status-formed{background:#1d4ed8}'
+    + '.gb-list-status-closed{background:#6b7280}';
   function injectCss() {
     if (document.getElementById('gb-css')) return;
     var style = document.createElement('style');
@@ -120,6 +132,46 @@
       + '</div></div>';
   }
 
+  function signupHtml() {
+    if (!data.signup_enabled) return '';
+    var min = data.offer && data.offer.min_people;
+    var joined = data.joined_people || 0;
+    var html = '<div class="gb-signup"><b>参团报名</b> <span>已参团 <b>' + joined + ' 人</b>';
+    if (min) html += ' / 成团需 ' + min + ' 人';
+    if (data.joined_quantity && data.joined_quantity !== joined) {
+      html += '（共 ' + data.joined_quantity + ' 份）';
+    }
+    html += '</span>';
+    if (data.status === 'open' && min && joined < min) {
+      html += ' <span class="gb-note">还差 ' + (min - joined) + ' 人成团</span>';
+    }
+    if (min) {
+      var pct = Math.min(100, Math.round(joined * 100 / min));
+      html += '<div class="gb-progress"><div class="gb-progress-bar'
+        + (data.status === 'formed' ? ' gb-progress-bar-formed' : '')
+        + '" style="width:' + pct + '%"></div></div>';
+    }
+    if (data.signups && data.signups.length) {
+      html += '<div class="gb-signup-names">参团邻居：' + data.signups.map(function (s) {
+        return esc(s.label) + (s.quantity > 1 ? ' ×' + s.quantity : '');
+      }).join('、') + '</div>';
+    }
+    if (data.can_signup) {
+      html += '<div class="gb-form-row"><label class="gb-note">份数 '
+        + '<input class="gb-input" id="gb-signup-qty" type="number" min="1" max="99" size="4" value="'
+        + esc(data.my_quantity || 1) + '"></label>'
+        + '<button type="button" class="gb-btn gb-btn-primary" id="gb-signup-save">'
+        + (data.my_quantity ? '更新份数' : '我要参团') + '</button>'
+        + (data.my_quantity
+          ? '<button type="button" class="gb-btn" id="gb-signup-cancel">取消参团</button>' : '')
+        + '</div>';
+    } else if (data.signup_block_reason) {
+      html += '<div class="gb-note" style="margin-top:6px">' + esc(data.signup_block_reason) + '</div>';
+    }
+    html += '</div>';
+    return html;
+  }
+
   function reviewFormHtml() {
     if (!data.can_review) {
       return data.review_block_reason
@@ -153,6 +205,9 @@
     if (data.author_is_merchant) html += '<span class="gb-badge">商家</span>';
     else html += '<span class="gb-badge-warn">未认证商家</span>';
     if (data.author_label) html += '<span>' + esc(data.author_label) + '</span>';
+    if (data.signup_enabled && data.status_label) {
+      html += '<span class="gb-status gb-status-' + esc(data.status) + '">' + esc(data.status_label) + '</span>';
+    }
     if (data.offer && data.offer.price) {
       html += '<span class="gb-price">¥' + esc(data.offer.price) + esc(data.offer.unit || '') + '</span>';
       if (data.offer.original_price) {
@@ -180,6 +235,8 @@
     }
 
     if (data.can_edit_offer && (editingOffer || !data.offer)) html += offerFormHtml();
+
+    html += signupHtml();
 
     html += '<div class="gb-reviews"><b>邻居评价</b>';
     if (data.reviews && data.reviews.length) {
@@ -232,6 +289,22 @@
         deadline: fieldValue('gb-f-deadline'),
         pickup: fieldValue('gb-f-pickup')
       }).then(function (d) { data = d; editingOffer = false; render(); })
+        .catch(function (e) { window.alert(e.message); });
+    });
+
+    var signupSave = document.getElementById('gb-signup-save');
+    if (signupSave) signupSave.addEventListener('click', function () {
+      var qty = parseInt(fieldValue('gb-signup-qty'), 10);
+      if (!qty || qty < 1 || qty > 99) { window.alert('份数不正确（1 到 99）。'); return; }
+      api('POST', '/api/hooey/group-buy/' + id + '/signup', { quantity: qty })
+        .then(function (d) { data = d; render(); })
+        .catch(function (e) { window.alert(e.message); });
+    });
+    var signupCancel = document.getElementById('gb-signup-cancel');
+    if (signupCancel) signupCancel.addEventListener('click', function () {
+      if (!window.confirm('取消参团？')) return;
+      api('POST', '/api/hooey/group-buy/' + id + '/signup/cancel', {})
+        .then(function (d) { data = d; render(); })
         .catch(function (e) { window.alert(e.message); });
     });
 
@@ -305,6 +378,14 @@
         var extra = '';
         if (info.author_is_merchant) extra += '<span class="gb-list-badge">商家</span>';
         if (info.price) extra += '<span class="gb-list-meta">¥' + esc(info.price) + esc(info.unit || '') + '</span>';
+        if (info.signup_enabled && info.status_label) {
+          extra += '<span class="gb-list-status gb-list-status-' + esc(info.status) + '">'
+            + esc(info.status_label) + '</span>';
+          if (info.joined_people > 0 || info.min_people) {
+            extra += '<span class="gb-list-meta">已参团 ' + (info.joined_people || 0)
+              + (info.min_people ? '/' + info.min_people : '') + ' 人</span>';
+          }
+        }
         if (info.rating_count > 0) {
           extra += '<span class="gb-list-meta">★' + esc(info.rating_avg) + '（' + info.rating_count + '）</span>';
         }
