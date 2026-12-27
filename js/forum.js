@@ -414,7 +414,26 @@
     configLoading = true;
     api('GET', '/api/hooey/group-buy-config').then(function (d) { config = d; })
       .catch(function () { config = { enabled: false }; })
-      .then(function () { configLoading = false; tick(); });
+      .then(function () {
+        configLoading = false;
+        maybeRedirectIncomplete();
+        if (window.m && window.m.redraw) window.m.redraw();
+        tick();
+      });
+  }
+  // Merchant invite code, profile not completed: send the user to
+  // 补齐商家信息 once per browser session (no loop — the board banner
+  // and the user menu keep prompting after that).
+  function maybeRedirectIncomplete() {
+    if (!config || !config.profile_incomplete || !config.user_id) return;
+    var key = 'merchant-profile-incomplete-' + config.user_id;
+    try {
+      if (window.sessionStorage.getItem(key)) return;
+      window.sessionStorage.setItem(key, '1');
+    } catch (e) { /* private mode: still redirect once below */ }
+    if (window.location.pathname !== '/merchant-cert') {
+      window.location.href = '/merchant-cert';
+    }
   }
   var TEMPLATE = '【明码标价】\n团购价：¥ / \n原价：¥\n成团人数：\n截止日期：\n取货地点：\n商家身份与联系方式：\n';
   function composerHint() {
@@ -434,10 +453,19 @@
         if (existing) existing.remove();
         return;
       }
-      if (existing) return;
+      var hintState = config.profile_incomplete ? 'incomplete' : 'price';
+      if (existing && existing.dataset.gbState === hintState) return;
+      if (existing) existing.remove();
 
       var hint = document.createElement('div');
       hint.className = 'gb-hint';
+      hint.dataset.gbState = hintState;
+      if (config.profile_incomplete) {
+        hint.innerHTML = '<span class="gb-hint-text"><b>补齐商家信息后可在商家团购发帖</b></span>'
+          + '<a class="gb-btn" href="/merchant-cert">补齐商家信息</a>';
+        composer.insertBefore(hint, composer.firstChild);
+        return;
+      }
       hint.innerHTML = '<span class="gb-hint-text"><b>商家团购请明码标价</b></span>'
         + '<button type="button" class="gb-btn gb-template">插入模板</button>';
       composer.insertBefore(hint, composer.firstChild);
@@ -454,6 +482,13 @@
   }
 
   function tick() {
+    // Registered/logged in without a page reload: refetch config so
+    // a 待补齐 merchant is redirected to 补齐商家信息 right away.
+    if (config && !config.user_id && !configLoading
+        && document.querySelector('.SessionDropdown')) {
+      config = null;
+      loadConfig();
+    }
     var id = discussionId();
     if (!id) {
       if (currentId !== null) { currentId = null; data = null; removeCard(); }
@@ -476,7 +511,7 @@
   // clear-price editing). Admins review on the same page; the full
   // directory / history / per-merchant posts live in the admin
   // extension page.
-  var MC_STATUS = { pending: '待审核', approved: '已通过', rejected: '已驳回', revoked: '已撤销' };
+  var MC_STATUS = { pending: '待审核', incomplete: '待补齐', approved: '已通过', rejected: '已驳回', revoked: '已撤销' };
   var MC_CSS = '.mc-wrap{max-width:760px;margin:0 auto;padding:16px}'
     + '.mc-card{border:1px solid var(--control-bg,#e3e8ea);border-radius:10px;padding:16px;margin:0 0 14px;background:var(--body-bg,#fff);color:var(--text-color,#222)}'
     + '.mc-card h2{margin:0 0 8px;font-size:20px}.mc-card h3{margin:0 0 8px}'
@@ -553,9 +588,14 @@
       }
       var d = res.j;
       var appRow = d.application;
-      var html = '<div class="mc-card"><h2>商家认证</h2>'
-        + '<p class="mc-note">认证商家在商家团购板块发帖显示商家徽章，可填写明码标价。商家不需要是认证住户，登录账号即可申请。</p>';
-      if (d.enabled === false && !d.is_admin) {
+      var html = d.profile_incomplete
+        ? '<div class="mc-card"><h2>补齐商家信息</h2>'
+        : '<div class="mc-card"><h2>商家认证</h2>'
+          + '<p class="mc-note">认证商家在商家团购板块发帖显示商家徽章，可填写明码标价。商家不需要是认证住户，登录账号即可申请。</p>';
+      if (d.profile_incomplete) {
+        html += '<p><span class="mc-badge">待补齐</span></p>'
+          + mcFormHtml(appRow, '保存', false);
+      } else if (d.enabled === false && !d.is_admin) {
         html += '<p>商家认证暂未开启。</p>';
       } else if (appRow && appRow.status === 'pending') {
         html += '<p><span class="mc-badge">待审核</span> <b>' + esc(appRow.shop_name) + '</b>'
@@ -595,6 +635,11 @@
           }
           applyBtn.disabled = true;
           mcApi('POST', '/api/hooey/merchant-cert/apply', fd).then(function (r) {
+            if (r.ok && r.j && r.j.completed) {
+              if (config) config.profile_incomplete = false;
+              window.location.href = '/t/' + (d.tag_slug || 'merchants');
+              return;
+            }
             if (r.ok) { renderMerchantCertPage(root); return; }
             applyBtn.disabled = false;
             root.querySelector('#mc-msg').textContent = mcError(r.j);
@@ -620,7 +665,7 @@
         } else if (a.status === 'approved') {
           actions = '<button class="mc-btn" data-act="revoke" data-id="' + a.id + '">撤销</button>';
         }
-        return '<div class="mc-row"><strong>' + esc(a.shop_name) + '</strong>'
+        return '<div class="mc-row"><strong>' + esc(a.shop_name || a.display_name) + '</strong>'
           + '<span class="mc-badge">' + (MC_STATUS[a.status] || a.status) + '</span>'
           + '<span class="mc-note">' + esc(a.display_name) + ' · ' + esc(a.category)
           + ' · ' + esc(a.contact) + '</span>'
@@ -666,15 +711,20 @@
       if (existing) existing.remove();
       return;
     }
-    if (existing) return;
+    var bannerState = config.profile_incomplete ? 'incomplete' : 'normal';
+    if (existing && existing.dataset.gbState === bannerState) return;
+    if (existing) existing.remove();
     var host = document.querySelector('.IndexPage-toolbar, .DiscussionList');
     if (!host || !host.parentNode) return;
     var banner = document.createElement('div');
     banner.id = 'mc-tag-banner';
     banner.style.cssText = 'padding:12px;font-size:14px;border:1px solid var(--control-bg,#e3e8ea);'
       + 'border-left:4px solid #b45309;border-radius:8px;margin:0 0 14px';
-    banner.innerHTML = '商家明着来：表明身份、明码标价。'
-      + ' <a href="/merchant-cert">商家认证申请 / 我的商家资料 →</a>';
+    banner.dataset.gbState = bannerState;
+    banner.innerHTML = config.profile_incomplete
+      ? '补齐商家信息后可在商家团购发帖。 <a href="/merchant-cert">补齐商家信息 →</a>'
+      : '商家明着来：表明身份、明码标价。'
+        + ' <a href="/merchant-cert">商家认证申请 / 我的商家资料 →</a>';
     host.parentNode.insertBefore(banner, host);
   }
 
@@ -708,7 +758,8 @@
             extend(SessionDropdown.prototype, 'items', function (items) {
               items.add(
                 'my-merchant-cert',
-                window.m(LinkButton, { icon: 'fas fa-store', href: '/merchant-cert' }, '我的商家认证'),
+                window.m(LinkButton, { icon: 'fas fa-store', href: '/merchant-cert' },
+                  config && config.profile_incomplete ? '补齐商家信息' : '我的商家认证'),
                 86
               );
             });

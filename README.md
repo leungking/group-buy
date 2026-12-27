@@ -18,6 +18,16 @@ Flarum extension: merchant group-buy zone （商家团购）.
   applications with actions + full history), 商家团购帖 (each
   merchant's posts with price/status/joined/rating, plus
   uncertified authors' posts), 设置.
+- Merchant invite codes (residences extension): registration marks
+  the account 待补齐 (`status='incomplete'`, kept out of the merchant
+  group — no badge, merchant-board posting is refused server-side,
+  no clear-price fields) and the frontend sends the user to
+  `/merchant-cert` 补齐商家信息 after login/registration (once per
+  browser session; board banner, composer hint and user menu keep
+  prompting). The code itself is the certification, so submitting
+  商家名称/经营类别/联系方式 (简介 optional) completes it
+  automatically — approved + merchant group, no manual review. The
+  admin directory shows 待补齐 until then, then the full profile.
 - Discussions in the configured merchant tag (default slug
   `merchants`) get a group-buy card at the top of the discussion.
 - Authors in the configured merchant group (default 商家） carry a

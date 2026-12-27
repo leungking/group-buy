@@ -12,6 +12,7 @@
     approved: '已通过',
     rejected: '已驳回',
     revoked: '已撤销',
+    incomplete: '待补齐',
     group_only: '已认证（管理员开通）'
   };
   var ACTION = {
@@ -19,7 +20,8 @@
     approved: '审核通过',
     rejected: '审核驳回',
     revoked: '撤销认证',
-    profile: '更新商家资料'
+    profile: '更新商家资料',
+    completed: '补齐商家信息'
   };
   var MATERIAL = {
     uploaded: '已上传，待审核',
@@ -306,10 +308,10 @@
     };
     app.registry.for('leungking-group-buy')
       .registerSetting(S('enabled', 'bool', '开启商家团购', '关闭后商家徽章、明码标价与邻居评价都不再显示，数据保留。'))
-      .registerSetting(S('cert_enabled', 'bool', '开启商家认证申请', '登录用户在前台「我的商家认证」申请，商家不需要是认证住户。审核通过自动加入商家用户组；关闭后不能提交新申请，名录与记录保留。'))
+      .registerSetting(S('cert_enabled', 'bool', '开启商家认证申请', '登录用户在前台「我的商家认证」申请，商家不需要是认证住户。审核通过自动加入商家用户组；商家码注册后待补齐商家信息，补齐自动完整、不再审核。关闭后不能提交新申请，名录与记录保留。'))
       .registerSetting(S('material_max_mb', 'number', '证明材料图片大小上限（MB）', '证明材料选填。默认 5，范围 1-20。仅 JPG/PNG/WebP，仅管理员可见，审核后自动删除文件。'))
       .registerSetting(S('tag_slug', 'text', '商家团购板块 slug', '该板块的帖子才显示团购卡片。默认 merchants。'))
-      .registerSetting(S('merchant_group', 'text', '商家用户组名', '该组成员发帖显示商家徽章，并可填写明码标价。商家认证审核通过自动加入。管理员始终可填写。'))
+      .registerSetting(S('merchant_group', 'text', '商家用户组名', '该组成员发帖显示商家徽章，并可填写明码标价。商家认证审核通过或商家码补齐信息后自动加入；待补齐商家不在组内。管理员始终可填写。'))
       .registerSetting(S('resident_group', 'text', '认证住户组名', '该组成员与持有有效房屋认证的住户可写邻居评价。'))
       .registerSetting(S('require_certified_review', 'bool', '仅认证住户可评价', '开启后未认证用户只能看评价，不能写，防止刷评。商家始终不能评价自己的团购。'))
       .registerSetting(S('price_required', 'bool', '团购价必填', '开启后商家保存明码标价时必须填写团购价。'))

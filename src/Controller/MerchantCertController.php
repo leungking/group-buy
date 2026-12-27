@@ -8,6 +8,7 @@ use Flarum\Http\RequestUtil;
 use Flarum\Notification\NotificationSyncer;
 use Flarum\Settings\SettingsRepositoryInterface;
 use Flarum\User\User;
+use Hooey\GroupBuy\MerchantProfile;
 use Hooey\GroupBuy\Notification\MerchantCertBlueprint;
 use Illuminate\Database\Capsule\Manager as DB;
 use Illuminate\Support\Arr;
@@ -46,6 +47,14 @@ use Psr\Http\Server\RequestHandlerInterface;
  * revocation. Already-approved merchants (including group members
  * added by hand) use the same endpoint to update their shop profile
  * without a new review.
+ *
+ * Merchant invite codes: registration marks the account 待补齐
+ * (status='incomplete', not in the merchant group — no badge, no
+ * merchant-board posting, no clear-price fields; the frontend sends
+ * the user here after login). The code itself is the certification,
+ * so submitting the profile completes it automatically: status
+ * 'approved' + merchant group, no manual review, no admin
+ * notification. The admin directory lists 待补齐 merchants until then.
  *
  * Material images (营业执照/门店照片 etc.) are optional, stored
  * outside the public web root (storage/merchant-cert-materials,
@@ -338,10 +347,14 @@ class MerchantCertController implements RequestHandlerInterface
 
         // ---- my status ----
         if (str_ends_with($path, '/me')) {
+            $incomplete = MerchantProfile::isIncomplete((int) $actor->id);
+
             return new JsonResponse([
                 'enabled' => $this->on('cert_enabled'),
                 'is_admin' => $actor->isAdmin(),
-                'is_merchant' => $actor->isAdmin() || $this->inMerchantGroup((int) $actor->id),
+                'profile_incomplete' => $incomplete,
+                'is_merchant' => ! $incomplete
+                    && ($actor->isAdmin() || $this->inMerchantGroup((int) $actor->id)),
                 'material_max_mb' => intdiv($this->materialMaxBytes(), 1024 * 1024),
                 'tag_slug' => trim($this->get('tag_slug', 'merchants')) ?: 'merchants',
                 'application' => $this->present($this->rowFor((int) $actor->id)),
@@ -368,12 +381,6 @@ class MerchantCertController implements RequestHandlerInterface
             }
 
             $row = $this->rowFor((int) $actor->id);
-            $isApproved = ($row && $row->status === 'approved')
-                || $this->inMerchantGroup((int) $actor->id);
-            if ($row && $row->status === 'pending' && ! $isApproved) {
-                return $this->error('already_pending', 409);
-            }
-
             $now = Carbon::now();
             $profile = [
                 'shop_name' => $shopName,
@@ -382,6 +389,28 @@ class MerchantCertController implements RequestHandlerInterface
                 'intro' => $intro !== '' ? $intro : null,
                 'updated_at' => $now,
             ];
+
+            if ($row && $row->status === 'incomplete') {
+                // Merchant invite code = already certified: completing
+                // the profile is automatic, no manual review.
+                $db->table('hooey_merchant_certs')->where('id', $row->id)->update(
+                    $profile + ['status' => 'approved', 'review_note' => null]
+                );
+                $this->setMerchantGroup((int) $actor->id, true);
+                $this->logHistory($this->rowFor((int) $actor->id), 'completed', null, null);
+
+                return new JsonResponse([
+                    'completed' => true,
+                    'profile_incomplete' => false,
+                    'application' => $this->present($this->rowFor((int) $actor->id)),
+                ]);
+            }
+
+            $isApproved = ($row && $row->status === 'approved')
+                || $this->inMerchantGroup((int) $actor->id);
+            if ($row && $row->status === 'pending' && ! $isApproved) {
+                return $this->error('already_pending', 409);
+            }
 
             if ($isApproved) {
                 // Profile update only: stays approved, no new review.
@@ -586,7 +615,7 @@ class MerchantCertController implements RequestHandlerInterface
             return [];
         }
         $rows = DB::connection()->table('hooey_merchant_certs')
-            ->orderByRaw("CASE status WHEN 'pending' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END")
+            ->orderByRaw("CASE status WHEN 'pending' THEN 0 WHEN 'incomplete' THEN 1 WHEN 'approved' THEN 2 ELSE 3 END")
             ->orderByDesc('updated_at')
             ->get();
         $out = [];
@@ -636,7 +665,10 @@ class MerchantCertController implements RequestHandlerInterface
 
         $merchantIds = array_unique(array_merge(
             array_keys($joinedAt),
-            array_keys(array_filter($certsByUser, fn ($r) => $r->status === 'approved'))
+            array_keys(array_filter(
+                $certsByUser,
+                fn ($r) => in_array($r->status, ['approved', 'incomplete'], true)
+            ))
         ));
         $merchants = [];
         foreach ($merchantIds as $userId) {

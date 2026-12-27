@@ -3,6 +3,7 @@
 use Flarum\Extend;
 use Hooey\GroupBuy\Controller\GroupBuyController;
 use Hooey\GroupBuy\Controller\MerchantCertController;
+use Hooey\GroupBuy\Listener\BlockIncompleteMerchantPost;
 use Hooey\GroupBuy\Notification\MerchantCertBlueprint;
 
 return [
@@ -29,6 +30,9 @@ return [
 
     (new Extend\User())
         ->registerPreference('notify_merchantCert_alert', 'boolval', true),
+
+    (new Extend\Event())
+        ->listen(\Flarum\Discussion\Event\Saving::class, [BlockIncompleteMerchantPost::class, 'discussionSaving']),
 
     (new Extend\Notification())
         ->type(MerchantCertBlueprint::class, ['alert']),

@@ -20,13 +20,14 @@ async function scenario(payloadData, opts) {
     const method = (o && o.method) || 'GET';
     calls.push({ path, method, body: o && o.body ? JSON.parse(o.body) : null });
     let data = payloadData;
-    if (path.includes('group-buy-config')) data = { enabled: true, tag_slug: 'merchants', merchant_group: '商家' };
+    if (path.includes('group-buy-config')) data = opts.configData || { enabled: true, tag_slug: 'merchants', merchant_group: '商家' };
     if (path.includes('group-buy-list')) data = opts.listData || { items: {} };
     if (method === 'POST' && opts.postData) data = opts.postData;
     return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ data }) });
   };
   dom.window.confirm = () => true;
   dom.window.alert = msg => { calls.push({ alert: msg }); };
+  if (opts.beforeEval) opts.beforeEval(dom.window);
   dom.window.eval(code.replace('module.exports = {};', ''));
   await sleep(150);
   return { dom, calls, html: () => (dom.window.document.getElementById('gb-root') || {}).innerHTML || '' };
@@ -223,6 +224,33 @@ const base = { enabled: true, discussion_id: 60, is_group_buy: true, logged_in: 
   check('merchant board banner links to cert page', !!banner
     && banner.innerHTML.includes('href="/merchant-cert"')
     && banner.textContent.includes('商家认证'));
+
+  // 待补齐 merchant: on /merchant-cert no redirect loop, flag set
+  const incompleteCfg = { enabled: true, tag_slug: 'merchants', merchant_group: '商家',
+    user_id: 9, profile_incomplete: true };
+  s = await scenario(base, { url: 'https://example.test/merchant-cert', configData: incompleteCfg });
+  check('incomplete flag set, stays on cert page',
+    s.dom.window.sessionStorage.getItem('merchant-profile-incomplete-9') === '1'
+    && s.dom.window.location.pathname === '/merchant-cert');
+
+  // 待补齐 merchant (already redirected once): board banner + composer
+  // prompt to complete, no price template
+  s = await scenario(base, {
+    url: 'https://example.test/t/merchants',
+    configData: incompleteCfg,
+    beforeEval: w => w.sessionStorage.setItem('merchant-profile-incomplete-9', '1'),
+    body: '<div class="IndexPage-toolbar"></div><ul class="DiscussionList"></ul>'
+      + '<div class="Composer"><div class="ComposerBody"><textarea></textarea></div></div>'
+  });
+  await sleep(100);
+  const ib = s.dom.window.document.getElementById('mc-tag-banner');
+  check('incomplete banner prompts completion', !!ib
+    && ib.textContent.includes('补齐商家信息后可在商家团购发帖')
+    && ib.innerHTML.includes('href="/merchant-cert"'));
+  const ih = s.dom.window.document.querySelector('.gb-hint');
+  check('incomplete composer hint, no template', !!ih
+    && ih.textContent.includes('补齐商家信息')
+    && !ih.querySelector('.gb-template'));
 
   console.log(failures ? failures + ' FAILURES' : 'ALL PASS');
   process.exit(failures ? 1 : 0);

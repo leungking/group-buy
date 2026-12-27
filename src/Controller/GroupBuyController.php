@@ -7,6 +7,7 @@ use Flarum\Discussion\Discussion;
 use Flarum\Http\RequestUtil;
 use Flarum\Settings\SettingsRepositoryInterface;
 use Flarum\User\User;
+use Hooey\GroupBuy\MerchantProfile;
 use Illuminate\Database\Capsule\Manager as DB;
 use Illuminate\Support\Arr;
 use Laminas\Diactoros\Response\JsonResponse;
@@ -30,8 +31,11 @@ use Psr\Http\Server\RequestHandlerInterface;
  * - Only discussions carrying the configured merchant tag (default
  *   slug "merchants") are group-buy posts. Anything else is inert.
  * - The merchant badge is shown only while the author belongs to the
- *   configured merchant group (default 商家). Other authors in the
- *   tag are labelled 未认证商家 so neighbours can tell them apart.
+ *   configured merchant group (default 商家) and is not 待补齐
+ *   (merchant invite code with an incomplete shop profile — such
+ *   accounts are kept out of the group until they complete it, and
+ *   cannot post in the tag or save clear-price fields). Other
+ *   authors in the tag are labelled 未认证商家.
  * - Only the author, while a merchant-group member, or an admin may
  *   save the clear-price fields （团购价/单位/原价/成团人数/截止/取货）.
  * - Neighbour reviews are 1-5 stars plus an optional comment, one
@@ -89,6 +93,9 @@ class GroupBuyController implements RequestHandlerInterface
                 'enabled' => true,
                 'tag_slug' => $this->tagSlug(),
                 'merchant_group' => $this->get('merchant_group', '商家'),
+                'user_id' => $actor->isGuest() ? null : (int) $actor->id,
+                'profile_incomplete' => ! $actor->isGuest()
+                    && MerchantProfile::isIncomplete((int) $actor->id),
             ]]);
         }
 
@@ -160,7 +167,8 @@ class GroupBuyController implements RequestHandlerInterface
 
     private function isMerchant(int $userId): bool
     {
-        return $this->groupMemberIds($this->get('merchant_group', '商家'), [$userId]) !== [];
+        return ! MerchantProfile::isIncomplete($userId)
+            && $this->groupMemberIds($this->get('merchant_group', '商家'), [$userId]) !== [];
     }
 
     /** Certified resident: active residence membership or resident group. */
@@ -336,7 +344,11 @@ class GroupBuyController implements RequestHandlerInterface
             return new JsonResponse(['errors' => [['detail' => '该帖不在商家团购板块。']]], 422);
         }
         if (! $this->canEditOffer($actor, $discussion)) {
-            return new JsonResponse(['errors' => [['detail' => '只有发帖的认证商家或管理员可以填写明码标价。']]], 403);
+            $detail = ! $actor->isGuest() && MerchantProfile::isIncomplete((int) $actor->id)
+                ? '补齐商家信息后可填写明码标价。'
+                : '只有发帖的认证商家或管理员可以填写明码标价。';
+
+            return new JsonResponse(['errors' => [['detail' => $detail]]], 403);
         }
 
         $body = $request->getParsedBody();
@@ -711,10 +723,13 @@ class GroupBuyController implements RequestHandlerInterface
                 $authorByDiscussion[(int) $d->id] = (int) $d->user_id;
             }
         }
-        $merchantIds = $this->groupMemberIds(
-            $this->get('merchant_group', '商家'),
-            array_values(array_unique(array_values($authorByDiscussion)))
-        );
+        $merchantIds = array_values(array_diff(
+            $this->groupMemberIds(
+                $this->get('merchant_group', '商家'),
+                array_values(array_unique(array_values($authorByDiscussion)))
+            ),
+            MerchantProfile::incompleteIds(array_values($authorByDiscussion))
+        ));
 
         $offers = DB::table('hooey_group_buy_offers')
             ->whereIn('discussion_id', $groupBuyIds === [] ? [0] : $groupBuyIds)

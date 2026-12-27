@@ -28,6 +28,11 @@ const data = {
     contact: null, intro: null, status: 'group_only', in_group: true,
     joined_at: '2026-12-27 10:00:00', reviewed_at: null,
     reviewer_name: null, post_count: 0, posts: []
+  }, {
+    user_id: 6, display_name: '新商家', cert_id: 7, shop_name: '', category: '',
+    contact: '', intro: null, status: 'incomplete', in_group: false,
+    joined_at: null, reviewed_at: null,
+    reviewer_name: null, post_count: 0, posts: []
   }],
   other_authors: [{
     user_id: 9, display_name: '路人甲', cert_id: null, shop_name: null,
@@ -123,8 +128,8 @@ const data = {
 
   page.tab = 'directory';
   text = JSON.stringify(page.content());
-  check('directory pane', text.includes('认证商家名录（2）') && text.includes('鲜果店')
-    && text.includes('13800000000') && text.includes('已认证（管理员开通）') && text.includes('撤销'));
+  check('directory pane', text.includes('认证商家名录（3）') && text.includes('鲜果店')
+    && text.includes('13800000000') && text.includes('已认证（管理员开通）') && text.includes('待补齐') && text.includes('撤销'));
 
   page.revokeUser(5);
   await sleep(20);
