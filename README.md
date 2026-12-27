@@ -1,0 +1,31 @@
+# group-buy
+
+Flarum extension: merchant group-buy zone （商家团购）.
+
+- Discussions in the configured merchant tag (default slug
+  `merchants`) get a group-buy card at the top of the discussion.
+- Authors in the configured merchant group (default 商家） carry a
+  商家 badge on the card and in discussion lists; other authors in
+  the tag are labelled 未认证商家 so neighbours can tell them apart.
+- Clear-price fields （明码标价）: 团购价 / 单位 / 原价 / 成团人数 /
+  截止日期 / 取货地点. Only the merchant author or an admin can save
+  them. Price and rating also show in discussion lists.
+- The composer shows a 明码标价 hint with a one-tap template when
+  posting in the merchant tag.
+- Neighbour reviews: 1-5 stars plus an optional comment, one per
+  user per discussion (posting again edits it), with the average
+  shown on the card and in lists. The author can never review their
+  own post. By default only certified residents （认证住户： active
+  residence membership or the resident group) may review, to stop
+  brush reviews. A review can be deleted by its author or an admin.
+- Reviewer labels follow the site display-name rule: guests see
+  nicknames only, logged-in viewers see 房号 · 昵称. Room numbers
+  are never sent to guests.
+
+## 后台配置
+
+后台 → 扩展 → 商家团购：总开关、商家团购板块 slug、商家用户组名、
+认证住户组名、是否仅认证住户可评价、团购价是否必填。
+
+商家入驻：管理员把商家账号加入商家用户组即可；商家在商家团购板块
+发帖后，在帖子顶部填写明码标价。
