@@ -409,6 +409,7 @@
   // ---- composer hint + clear-price template ----
   var config = null;
   var configLoading = false;
+  var configRefetched = false;
   function loadConfig() {
     if (config || configLoading) return;
     configLoading = true;
@@ -484,8 +485,12 @@
   function tick() {
     // Registered/logged in without a page reload: refetch config so
     // a 待补齐 merchant is redirected to 补齐商家信息 right away.
-    if (config && !config.user_id && !configLoading
+    if (config && !config.user_id && !configLoading && !configRefetched
         && document.querySelector('.SessionDropdown')) {
+      // Once per page load only: if the refetched config still has
+      // no user_id, refetching on every DOM mutation is a tight
+      // loop that makes the page unresponsive.
+      configRefetched = true;
       config = null;
       loadConfig();
     }
